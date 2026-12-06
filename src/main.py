@@ -22,19 +22,19 @@ import games_catalog as gcat
 IS_WINDOWS = platform.system() == "Windows"
 CHROMA_KEY = "#010203"
 
-# Hyprland Glass Theme Defaults (Emerald Green — dynamically switchable via 🎨 button!)
-BG_MAIN = "#0a1310"
-BG_CARD = "#101e19"
-BG_ELEV = "#172b24"
-HYPR_CYAN = "#34d399"
-HYPR_MINT = "#10b981"
-HYPR_PINK = "#f472b6"
-HYPR_GOLD = "#fbbf24"
-HYPR_PURPLE = "#a855f7"
-HYPR_RED = "#f43f5e"
-FG_MAIN = "#f1f5f9"
-FG_MUTED = "#94a3b8"
-BORDER = "#203b31"
+# Hyprland Glass Theme Defaults (Everforest Sage Green — dynamically switchable via 🎨 button!)
+BG_MAIN = "#1e2326"
+BG_CARD = "#232a2e"
+BG_ELEV = "#2d353b"
+HYPR_CYAN = "#83c092"
+HYPR_MINT = "#a7c080"
+HYPR_PINK = "#d699b6"
+HYPR_GOLD = "#dbbc7f"
+HYPR_PURPLE = "#d699b6"
+HYPR_RED = "#e67e80"
+FG_MAIN = "#d3c6aa"
+FG_MUTED = "#9da9a0"
+BORDER = "#475258"
 
 FONT_UI = ("Segoe UI" if IS_WINDOWS else "DejaVu Sans", 9)
 FONT_BOLD = ("Segoe UI" if IS_WINDOWS else "DejaVu Sans", 9, "bold")
