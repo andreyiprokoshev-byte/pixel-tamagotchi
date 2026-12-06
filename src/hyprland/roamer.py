@@ -493,6 +493,9 @@ class HyprlandRoamer(Gtk.Window):
         if self.bubble.get_visible() and now >= self.bubble_until:
             self.bubble.hide()
 
+        if self.state == "drag" and self.dragging:
+            self._update_drag_from_cursor()
+
         self._apply_pos()
 
         anim_div = 3 if self.state == "chase" else 5
@@ -501,6 +504,18 @@ class HyprlandRoamer(Gtk.Window):
             self._render_frame()
 
         return True
+
+    def _update_drag_from_cursor(self):
+        cpos = engine.get_cursor_pos()
+        if not cpos:
+            return
+        dx = cpos[0] - self.drag_start_ptr[0]
+        dy = cpos[1] - self.drag_start_ptr[1]
+        if abs(dx) > 5 or abs(dy) > 5:
+            self.drag_moved = True
+        self.x = max(-20.0, min(self.scr_w - self.win_w + 20.0, self.drag_start_pos[0] + dx))
+        self.y = max(0.0, min(self.scr_h - self.foot_y_offset, self.drag_start_pos[1] + dy))
+        self._apply_pos()
 
     def _on_press(self, _w, ev):
         if ev.button == 3:
@@ -515,7 +530,8 @@ class HyprlandRoamer(Gtk.Window):
             self.last_click_t = now
             self.dragging = True
             self.drag_moved = False
-            self.drag_start_ptr = (ev.x_root, ev.y_root)
+            cpos = engine.get_cursor_pos()
+            self.drag_start_ptr = cpos if cpos else (ev.x_root, ev.y_root)
             self.drag_start_pos = (self.x, self.y)
             self.state = "drag"
             self._say("Держи меня!", 1.8)
@@ -525,13 +541,9 @@ class HyprlandRoamer(Gtk.Window):
     def _on_motion(self, _w, ev):
         if not self.dragging:
             return False
-        dx = ev.x_root - self.drag_start_ptr[0]
-        dy = ev.y_root - self.drag_start_ptr[1]
-        if abs(dx) > 5 or abs(dy) > 5:
-            self.drag_moved = True
-        self.x = max(-20.0, min(self.scr_w - self.win_w + 20.0, self.drag_start_pos[0] + dx))
-        self.y = max(0.0, min(self.scr_h - self.foot_y_offset, self.drag_start_pos[1] + dy))
-        self._apply_pos()
+        if not (ev.state & Gdk.ModifierType.BUTTON1_MASK):
+            return self._on_release(_w, ev)
+        self._update_drag_from_cursor()
         return True
 
     def _on_release(self, _w, ev):

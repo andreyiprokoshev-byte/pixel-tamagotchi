@@ -6,6 +6,7 @@ import math
 import os
 import platform
 import random
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -1057,6 +1058,21 @@ def get_cursor_pos() -> tuple[int, int] | None:
                 return (int(pt.x), int(pt.y))
         except Exception:
             return None
+    # Ultra-fast (~0.3ms) direct Hyprland IPC Unix socket query!
+    rt = os.environ.get("XDG_RUNTIME_DIR")
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if rt and sig:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.05)
+                s.connect(f"{rt}/hypr/{sig}/.socket.sock")
+                s.sendall(b"cursorpos")
+                raw = s.recv(64).decode("utf-8", errors="ignore").strip()
+            parts = raw.split(",")
+            if len(parts) == 2:
+                return (int(parts[0].strip()), int(parts[1].strip()))
+        except Exception:
+            pass
     try:
         out = subprocess.check_output(["hyprctl", "cursorpos"], text=True, timeout=0.3).strip()
         parts = out.split(",")
