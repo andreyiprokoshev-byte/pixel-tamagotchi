@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 from PIL import ImageOps
+import cairo
 
 import gi
 
@@ -40,7 +41,7 @@ window, .pet-root {{
   border-radius: 12px;
   border: 1.5px solid {theme['glow']};
   padding: 4px 10px;
-  font-family: "JetBrainsMono Nerd Font", "DejaVu Sans", sans-serif;
+  font-family: "Droid Sans Mono Dotted", "Droid Sans Mono Dotted", "JetBrainsMono Nerd Font";
   font-size: 11px;
   font-weight: 700;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
@@ -155,15 +156,23 @@ class HyprlandRoamer(Gtk.Window):
 
     self.add(box)
     self.set_size_request(self.win_w, self.win_h)
+    self.connect("realize", self._apply_tight_input_mask)
+    self.connect("size-allocate", self._apply_tight_input_mask)
     self.show_all()
 
     self._poll_surfaces()
-    self._say("Привет! Иду гулять!", 3.2)
+    self._say("иду гулять", 3.2)
     self._apply_pos()
     self._render_frame()
     self._sync_mood(force=True)
 
     GLib.timeout_add(40, self._step)
+
+  def _apply_tight_input_mask(self, *_):
+    reg = cairo.Region(cairo.RectangleInt(44, 32, 92, 96))
+    self.input_shape_combine_region(reg)
+    if self.get_window():
+      self.get_window().input_shape_combine_region(reg, 0, 0)
 
   def _say(self, txt: str, dur: float = 3.0):
     self.bubble.set_text(txt)
@@ -292,7 +301,10 @@ class HyprlandRoamer(Gtk.Window):
   def _render_frame(self):
     mood, action, _ = self._current_mood_and_action()
     sid = self.save["active_id"]
-    pil = engine.render_sprite(sid, frame=self.frame, mood=mood, size=self.spr_size, action=action)
+    pil = engine.render_sprite(
+        sid, frame=self.frame, mood=mood, size=self.spr_size, action=action,
+        equipped=self.save.get("equipped"),
+    )
     if self.facing_left:
       pil = ImageOps.mirror(pil)
     self.img.set_from_pixbuf(pil_to_pixbuf(pil))

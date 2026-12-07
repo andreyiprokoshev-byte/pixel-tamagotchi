@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pixel Tamagotchi V2 Engine — 108 Detailed 32x32 Animated Pokemon-Style Creatures, Hard Economy & Surface Physics."""
 import ctypes
+import hashlib
 import json
 import math
 import os
@@ -9,6 +10,7 @@ import random
 import socket
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -371,6 +373,7 @@ def render_sprite(
     mood: str = "idle",
     size: int = 96,
     action: str = "idle",
+    equipped: dict | None = None,
 ) -> Image.Image:
     """Renders a crisp 32x32 articulated Pokemon-style sprite scaled with NEAREST."""
     sp = CATALOG[species_id % len(CATALOG)]
@@ -723,6 +726,17 @@ def render_sprite(
     # Apply crisp pixel-art outline around the whole character!
     img = _auto_outline(img, out)
 
+    # Draw equipped wearable clothing/gear on top of the 32x32 Pokemon!
+    if equipped is None:
+        try:
+            _eq = _CACHED_EQUIPPED
+        except NameError:
+            _eq = {}
+    else:
+        _eq = equipped
+    if _eq:
+        _draw_gear_overlay(img, _eq, bob)
+
     # Overlay animated mood/action particles (hearts, Zzz, sweat, dust)
     dr2 = ImageDraw.Draw(img)
     if mood in ("happy", "excited"):
@@ -902,28 +916,353 @@ def cycle_theme(save: dict) -> dict:
 
 
 # =============================================================================
-# HARD ECONOMY & PERSISTENT SAVE SYSTEM
+# WEARABLE GEAR / CLOTHING FOR PETS (Lootable in ArchiWorld, visible everywhere!)
+# =============================================================================
+
+_CACHED_EQUIPPED: dict = {}
+
+GEAR_CATALOG = [
+    {"id": "arch_cap",         "name": "Кепка Arch",       "slot": "head", "rarity": "common",    "atk": 4,  "hp": 5,  "coin_bonus": 0.0,  "desc": "+4 АТК, +5 HP"},
+    {"id": "root_beanie",      "name": "Шапка Root",       "slot": "head", "rarity": "common",    "atk": 2,  "hp": 14, "coin_bonus": 0.0,  "desc": "+2 АТК, +14 HP"},
+    {"id": "matrix_shades",    "name": "Очки Матрицы",     "slot": "head", "rarity": "rare",      "atk": 8,  "hp": 8,  "coin_bonus": 0.05, "desc": "+8 АТК, +8 HP, +5% G"},
+    {"id": "headphones",       "name": "Наушники Pulse",   "slot": "head", "rarity": "rare",      "atk": 5,  "hp": 22, "coin_bonus": 0.0,  "desc": "+5 АТК, +22 HP"},
+    {"id": "top_hat",          "name": "Цилиндр Sudo",     "slot": "head", "rarity": "rare",      "atk": 6,  "hp": 12, "coin_bonus": 0.12, "desc": "+6 АТК, +12% G"},
+    {"id": "viking_helm",      "name": "Шлем Kernel",      "slot": "head", "rarity": "epic",      "atk": 12, "hp": 26, "coin_bonus": 0.0,  "desc": "+12 АТК, +26 HP"},
+    {"id": "wizard_hat",       "name": "Шляпа Vim-Мага",   "slot": "head", "rarity": "epic",      "atk": 16, "hp": 15, "coin_bonus": 0.08, "desc": "+16 АТК, +15 HP, +8% G"},
+    {"id": "arch_crown",       "name": "Корона Ядра",      "slot": "head", "rarity": "legendary", "atk": 20, "hp": 40, "coin_bonus": 0.15, "desc": "+20 АТК, +40 HP, +15% G"},
+    {"id": "everforest_scarf", "name": "Шарф Everforest",  "slot": "body", "rarity": "common",    "atk": 2,  "hp": 16, "coin_bonus": 0.0,  "desc": "+2 АТК, +16 HP"},
+    {"id": "hacker_bowtie",    "name": "Бабочка TTY",      "slot": "body", "rarity": "common",    "atk": 5,  "hp": 8,  "coin_bonus": 0.05, "desc": "+5 АТК, +8 HP, +5% G"},
+    {"id": "firewall_shield",  "name": "Щит Файрвола",     "slot": "body", "rarity": "rare",      "atk": 4,  "hp": 34, "coin_bonus": 0.0,  "desc": "+4 АТК, +34 HP"},
+    {"id": "gold_chain",       "name": "Цепь Pacman",      "slot": "body", "rarity": "epic",      "atk": 8,  "hp": 18, "coin_bonus": 0.18, "desc": "+8 АТК, +18 HP, +18% G"},
+    {"id": "kernel_cape",      "name": "Плащ Systemd",     "slot": "body", "rarity": "epic",      "atk": 14, "hp": 28, "coin_bonus": 0.05, "desc": "+14 АТК, +28 HP, +5% G"},
+    {"id": "angel_wings",      "name": "Крылья Wayland",   "slot": "body", "rarity": "legendary", "atk": 18, "hp": 45, "coin_bonus": 0.15, "desc": "+18 АТК, +45 HP, +15% G"},
+]
+
+GEAR_BY_ID = {g["id"]: g for g in GEAR_CATALOG}
+
+
+def _draw_gear_overlay(img: Image.Image, eq: dict, bob: int):
+    dr = ImageDraw.Draw(img)
+    body_id = eq.get("body")
+    head_id = eq.get("head")
+
+    # Body / Accessory gear
+    if body_id == "everforest_scarf":
+        _rect(dr, 12, 15 + bob, 22, 17 + bob, (131, 192, 146, 255))
+        _rect(dr, 13, 17 + bob, 16, 21 + bob, (102, 158, 116, 255))
+        _px(dr, 14, 16 + bob, (211, 198, 170, 255))
+    elif body_id == "hacker_bowtie":
+        _rect(dr, 15, 16 + bob, 19, 18 + bob, (230, 126, 128, 255))
+        _px(dr, 17, 17 + bob, (245, 245, 245, 255))
+    elif body_id == "firewall_shield":
+        _rect(dr, 21, 16 + bob, 26, 23 + bob, (127, 187, 179, 255))
+        _rect(dr, 22, 17 + bob, 25, 22 + bob, (30, 35, 38, 255))
+        _px(dr, 23, 19 + bob, (131, 192, 146, 255))
+    elif body_id == "gold_chain":
+        for x in (14, 16, 18, 20):
+            _px(dr, x, 16 + bob, (219, 188, 127, 255))
+        _rect(dr, 16, 17 + bob, 18, 19 + bob, (245, 210, 90, 255))
+    elif body_id == "kernel_cape":
+        dr.polygon([(12, 15 + bob), (6, 25 + bob), (12, 26 + bob), (14, 17 + bob)], fill=(190, 55, 70, 255))
+        _rect(dr, 12, 15 + bob, 21, 16 + bob, (219, 188, 127, 255))
+    elif body_id == "angel_wings":
+        dr.polygon([(11, 15 + bob), (3, 10 + bob), (5, 19 + bob), (11, 19 + bob)], fill=(235, 245, 250, 255))
+        dr.polygon([(22, 15 + bob), (29, 10 + bob), (27, 19 + bob), (22, 19 + bob)], fill=(220, 235, 245, 255))
+
+    # Head gear
+    if head_id == "arch_cap":
+        _rect(dr, 12, 5 + bob, 22, 7 + bob, (35, 45, 52, 255))
+        _rect(dr, 14, 4 + bob, 21, 5 + bob, (131, 192, 146, 255))
+        _rect(dr, 18, 7 + bob, 25, 8 + bob, (24, 30, 34, 255))
+    elif head_id == "root_beanie":
+        _oval(dr, 12, 3 + bob, 22, 8 + bob, (180, 82, 86, 255))
+        _rect(dr, 12, 6 + bob, 22, 8 + bob, (211, 198, 170, 255))
+        _oval(dr, 16, 1 + bob, 18, 3 + bob, (235, 235, 235, 255))
+    elif head_id == "matrix_shades":
+        _rect(dr, 13, 10 + bob, 23, 12 + bob, (14, 18, 20, 255))
+        _px(dr, 15, 10 + bob, (131, 192, 146, 255))
+        _px(dr, 20, 10 + bob, (131, 192, 146, 255))
+    elif head_id == "headphones":
+        dr.arc((10, 4 + bob, 24, 14 + bob), 180, 360, fill=(131, 192, 146, 255), width=2)
+        _rect(dr, 10, 9 + bob, 12, 13 + bob, (40, 48, 54, 255))
+        _rect(dr, 22, 9 + bob, 24, 13 + bob, (40, 48, 54, 255))
+    elif head_id == "top_hat":
+        _rect(dr, 11, 6 + bob, 23, 7 + bob, (26, 30, 34, 255))
+        _rect(dr, 13, 1 + bob, 21, 6 + bob, (32, 37, 42, 255))
+        _rect(dr, 13, 5 + bob, 21, 5 + bob, (219, 188, 127, 255))
+    elif head_id == "viking_helm":
+        _oval(dr, 12, 4 + bob, 22, 8 + bob, (150, 162, 170, 255))
+        dr.polygon([(12, 6 + bob), (8, 2 + bob), (11, 7 + bob)], fill=(235, 230, 215, 255))
+        dr.polygon([(22, 6 + bob), (26, 2 + bob), (23, 7 + bob)], fill=(235, 230, 215, 255))
+    elif head_id == "wizard_hat":
+        _rect(dr, 10, 6 + bob, 24, 7 + bob, (54, 46, 86, 255))
+        dr.polygon([(12, 6 + bob), (17, 0 + bob), (22, 6 + bob)], fill=(76, 62, 122, 255))
+        _px(dr, 17, 4 + bob, (219, 188, 127, 255))
+    elif head_id == "arch_crown":
+        _rect(dr, 12, 5 + bob, 22, 7 + bob, (235, 195, 70, 255))
+        _rect(dr, 12, 3 + bob, 14, 5 + bob, (250, 220, 110, 255))
+        _rect(dr, 16, 2 + bob, 18, 5 + bob, (250, 220, 110, 255))
+        _rect(dr, 20, 3 + bob, 22, 5 + bob, (250, 220, 110, 255))
+        _px(dr, 17, 5 + bob, (131, 192, 146, 255))
+
+
+# =============================================================================
+# UNIQUE MACHINE-BOUND MONOCHROME ARCH LINUX PENGUIN OWNER (PERMANENT!)
+# =============================================================================
+
+def _machine_seed() -> bytes:
+    for p in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        if os.path.isfile(p):
+            try:
+                raw = Path(p).read_text(encoding="utf-8").strip()
+                if raw:
+                    return hashlib.sha256(("ARCHIWORLD:" + raw).encode("utf-8")).digest()
+            except Exception:
+                pass
+    node = f"{platform.node()}:{uuid.getnode()}"
+    return hashlib.sha256(("ARCHIWORLD:" + node).encode("utf-8")).digest()
+
+
+def get_owner_penguin() -> dict:
+    """Permanently unique, locked monochrome Arch Linux Penguin profile for this exact computer."""
+    digest = _machine_seed()
+    crests = ["arch_peak", "mohawk", "spiky", "twin_tuft", "crown_tuft", "smooth"]
+    eyewear = ["none", "shades", "monocle", "visor", "round_glasses"]
+    necks = ["arch_tie", "scarf", "bowtie", "collar", "bandana"]
+    marks = ["arch_logo", "stripe", "diamond", "dots"]
+    return {
+        "owner_id": "ARCH-" + digest[:2].hex().upper(),
+        "crest": crests[digest[2] % len(crests)],
+        "eyewear": eyewear[digest[3] % len(eyewear)],
+        "neck": necks[digest[4] % len(necks)],
+        "belly_mark": marks[digest[5] % len(marks)],
+        "beak_style": digest[6] % 3,
+    }
+
+
+def render_penguin(
+    frame: int = 0,
+    size: int = 96,
+    action: str = "idle",
+    portrait: bool = False,
+    seed_override: str | None = None,
+) -> Image.Image:
+    """Renders strictly black-and-white monochrome Arch Linux Penguin (32x32 pixel art scaled NEAREST)."""
+    if seed_override:
+        dg = hashlib.sha256(("NPC:" + seed_override).encode("utf-8")).digest()
+        prof = {
+            "crest": ["arch_peak", "mohawk", "spiky", "twin_tuft", "crown_tuft", "smooth"][dg[2] % 6],
+            "eyewear": ["none", "shades", "monocle", "visor", "round_glasses"][dg[3] % 5],
+            "neck": ["arch_tie", "scarf", "bowtie", "collar", "bandana"][dg[4] % 5],
+            "belly_mark": ["arch_logo", "stripe", "diamond", "dots"][dg[5] % 4],
+            "beak_style": dg[6] % 3,
+        }
+    else:
+        prof = get_owner_penguin()
+
+    # Strict Monochrome Palette (Pure Black / Dark Gray / Mid Gray / Light Gray / Pure White)
+    BLK   = (14, 14, 14, 255)
+    DARK  = (32, 32, 32, 255)
+    MID   = (92, 92, 92, 255)
+    LIGHT = (198, 198, 198, 255)
+    WHT   = (248, 248, 248, 255)
+
+    f = frame % 4
+    bob = (-1 if f in (0, 2) else 0) if action in ("walk", "run") else (-1 if f == 1 else 0)
+    l_leg, r_leg = ((-2, 2), (0, 0), (2, -2), (0, 0))[f] if action in ("walk", "run") else (0, 0)
+    flap = (-2 if f in (0, 2) else 1) if action in ("walk", "run") else 0
+
+    img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(img)
+
+    # Feet (monochrome light gray)
+    _rect(dr, 10 + l_leg, 27, 15 + l_leg, 29, LIGHT)
+    _rect(dr, 17 + r_leg, 27, 22 + r_leg, 29, LIGHT)
+
+    # Flippers (left & right)
+    dr.polygon([(9, 15 + bob), (3, 19 + bob + flap), (6, 23 + bob + flap), (10, 21 + bob)], fill=DARK)
+    dr.polygon([(23, 15 + bob), (29, 19 + bob - flap), (26, 23 + bob - flap), (22, 21 + bob)], fill=DARK)
+
+    # Round Tux body + bright white belly
+    _oval(dr, 8, 13 + bob, 24, 28 + bob, DARK)
+    _oval(dr, 11, 15 + bob, 21, 27 + bob, WHT)
+
+    # Unique chest/belly monochrome mark (Arch triangle / stripe / diamond / dots)
+    bm = prof["belly_mark"]
+    if bm == "arch_logo":
+        dr.polygon([(16, 18 + bob), (13, 24 + bob), (15, 24 + bob), (16, 22 + bob), (17, 24 + bob), (19, 24 + bob)], fill=DARK)
+    elif bm == "stripe":
+        _rect(dr, 12, 21 + bob, 20, 22 + bob, MID)
+    elif bm == "diamond":
+        dr.polygon([(16, 18 + bob), (13, 21 + bob), (16, 24 + bob), (19, 21 + bob)], fill=MID)
+    else:
+        _px(dr, 14, 20 + bob, MID); _px(dr, 18, 20 + bob, MID); _px(dr, 16, 22 + bob, DARK)
+
+    # Unique monochrome neckwear
+    nk = prof["neck"]
+    if nk == "scarf":
+        _rect(dr, 10, 14 + bob, 22, 16 + bob, MID)
+        _rect(dr, 18, 16 + bob, 21, 20 + bob, LIGHT)
+    elif nk == "bowtie":
+        _rect(dr, 13, 15 + bob, 19, 17 + bob, BLK)
+        _px(dr, 16, 16 + bob, WHT)
+    elif nk == "arch_tie":
+        dr.polygon([(16, 15 + bob), (14, 20 + bob), (16, 22 + bob), (18, 20 + bob)], fill=BLK)
+    elif nk == "collar":
+        _rect(dr, 11, 14 + bob, 21, 15 + bob, LIGHT)
+        _px(dr, 16, 15 + bob, BLK)
+
+    # Head
+    _oval(dr, 9, 5 + bob, 23, 16 + bob, DARK)
+    _oval(dr, 11, 8 + bob, 21, 15 + bob, WHT)
+    # Monochrome forehead V (Tux style)
+    dr.polygon([(10, 6 + bob), (16, 10 + bob), (22, 6 + bob)], fill=DARK)
+
+    # Unique permanent head crest
+    cr = prof["crest"]
+    if cr == "arch_peak":
+        dr.polygon([(13, 6 + bob), (16, 1 + bob), (19, 6 + bob)], fill=DARK)
+        _px(dr, 16, 3 + bob, WHT)
+    elif cr == "mohawk":
+        _rect(dr, 15, 1 + bob, 17, 5 + bob, MID)
+        _px(dr, 16, 1 + bob, WHT)
+    elif cr == "spiky":
+        dr.polygon([(12, 6 + bob), (11, 2 + bob), (15, 5 + bob)], fill=DARK)
+        dr.polygon([(16, 5 + bob), (16, 1 + bob), (19, 5 + bob)], fill=DARK)
+        dr.polygon([(19, 6 + bob), (22, 2 + bob), (21, 6 + bob)], fill=DARK)
+    elif cr == "twin_tuft":
+        _rect(dr, 12, 2 + bob, 13, 5 + bob, MID)
+        _rect(dr, 19, 2 + bob, 20, 5 + bob, MID)
+    elif cr == "crown_tuft":
+        _rect(dr, 13, 3 + bob, 19, 5 + bob, LIGHT)
+        _px(dr, 16, 2 + bob, WHT)
+
+    # Eyes (crisp monochrome)
+    _rect(dr, 12, 9 + bob, 14, 11 + bob, BLK)
+    _rect(dr, 18, 9 + bob, 20, 11 + bob, BLK)
+    _px(dr, 12, 9 + bob, WHT)
+    _px(dr, 18, 9 + bob, WHT)
+
+    # Unique permanent monochrome eyewear
+    ew = prof["eyewear"]
+    if ew == "shades":
+        _rect(dr, 11, 9 + bob, 15, 11 + bob, BLK)
+        _rect(dr, 17, 9 + bob, 21, 11 + bob, BLK)
+        _rect(dr, 15, 10 + bob, 17, 10 + bob, MID)
+        _px(dr, 12, 9 + bob, LIGHT); _px(dr, 18, 9 + bob, LIGHT)
+    elif ew == "monocle":
+        dr.rectangle((17, 8 + bob, 21, 12 + bob), outline=MID)
+        dr.line([(21, 12 + bob), (22, 16 + bob)], fill=MID)
+    elif ew == "visor":
+        _rect(dr, 11, 9 + bob, 21, 11 + bob, BLK)
+        _rect(dr, 12, 10 + bob, 20, 10 + bob, LIGHT)
+    elif ew == "round_glasses":
+        dr.rectangle((11, 8 + bob, 15, 12 + bob), outline=MID)
+        dr.rectangle((17, 8 + bob, 21, 12 + bob), outline=MID)
+        _px(dr, 16, 10 + bob, MID)
+
+    # Monochrome Beak (light gray + dark outline)
+    if prof["beak_style"] == 0:
+        dr.polygon([(14, 12 + bob), (18, 12 + bob), (16, 15 + bob)], fill=LIGHT)
+    elif prof["beak_style"] == 1:
+        _rect(dr, 14, 12 + bob, 18, 13 + bob, LIGHT)
+        _rect(dr, 15, 14 + bob, 17, 14 + bob, MID)
+    else:
+        dr.polygon([(14, 12 + bob), (20, 13 + bob), (14, 14 + bob)], fill=LIGHT)
+
+    img = _auto_outline(img, BLK)
+
+    if portrait:
+        # Crisp framed pure monochrome avatar for Waybar, Eww Control Center, Powermenu, Hyprlock & Fastfetch!
+        bg = Image.new("RGBA", (size, size), (24, 24, 24, 255))
+        bdr = ImageDraw.Draw(bg)
+        # Subtle monochrome Arch triangle watermark behind penguin
+        cx, cy = size // 2, size // 2
+        bdr.polygon([(cx, int(size * 0.12)), (int(size * 0.14), int(size * 0.88)), (int(size * 0.86), int(size * 0.88))], outline=(54, 54, 54, 255))
+        spr_sz = int(size * 0.84)
+        spr = img.resize((spr_sz, spr_sz), Image.Resampling.NEAREST)
+        bg.alpha_composite(spr, ((size - spr_sz) // 2, (size - spr_sz) // 2 + int(size * 0.03)))
+        bdr.rounded_rectangle((2, 2, size - 3, size - 3), radius=size // 8, outline=(200, 200, 200, 170), width=max(2, size // 64))
+        return bg
+
+    return img.resize((size, size), Image.Resampling.NEAREST)
+
+
+# =============================================================================
+# HARD ECONOMY, WARDROBE & AFK COINS SAVE SYSTEM
 # =============================================================================
 
 def default_save() -> dict:
-    # Start with ONLY 1 starter Pokemon & 0 coins — earn everything in mini-games!
     return {
-        "version": 2,
+        "version": 3,
         "theme": "emerald",
+        "owner": get_owner_penguin(),
         "active_id": 0,
         "unlocked": [0],
         "pets": {
             "0": {"hunger": 82.0, "happiness": 85.0, "energy": 88.0, "xp": 0, "level": 1},
         },
         "coins": 0,
-        "pokeballs": 0,
+        "pokeballs": 2,
+        "potions": 2,
+        "wardrobe": [],
+        "equipped": {"head": None, "body": None},
         "inventory": {"berry": 3, "peach": 0, "ramen": 0, "honey": 0, "energy": 0, "star": 0},
-        "scores": {"snake": 0, "catcher": 0, "dash": 0, "arena_wins": 0},
+        "scores": {"chests": 0, "bosses": 0, "wins": 0, "afk_earned": 0},
+        "quests": {
+            "chests_3": {"progress": 0, "goal": 3, "reward": 120, "done": False},
+            "wins_3":   {"progress": 0, "goal": 3, "reward": 150, "done": False},
+            "catch_1":  {"progress": 0, "goal": 1, "reward": 200, "done": False},
+            "boss_1":   {"progress": 0, "goal": 1, "reward": 500, "done": False},
+        },
         "last_tick": time.time(),
+        "last_afk_tick": time.time(),
+        "last_tab_coin": 0.0,
     }
 
 
+def get_gear_bonuses(save: dict) -> dict:
+    eq = save.get("equipped") or {}
+    atk, hp, cb = 0, 0, 0.0
+    for slot in ("head", "body"):
+        gid = eq.get(slot)
+        g = GEAR_BY_ID.get(gid)
+        if g:
+            atk += g["atk"]
+            hp += g["hp"]
+            cb += g["coin_bonus"]
+    return {"atk": atk, "hp": hp, "coin_bonus": cb}
+
+
+def equip_gear(save: dict, gear_id: str | None, slot: str | None = None):
+    global _CACHED_EQUIPPED
+    eq = save.setdefault("equipped", {"head": None, "body": None})
+    if gear_id is None and slot:
+        eq[slot] = None
+    elif gear_id in GEAR_BY_ID and gear_id in save.get("wardrobe", []):
+        g = GEAR_BY_ID[gear_id]
+        eq[g["slot"]] = None if eq.get(g["slot"]) == gear_id else gear_id
+    _CACHED_EQUIPPED = dict(eq)
+    persist_save(save)
+
+
+def grant_afk_coins(amount: int = 2, cooldown_sec: float = 15.0) -> int:
+    """Awards passive AFK coins for session uptime or opening workspace windows/tabs."""
+    save = load_save()
+    now = time.time()
+    if cooldown_sec > 0 and (now - float(save.get("last_tab_coin", 0.0))) < cooldown_sec:
+        return 0
+    if cooldown_sec > 0:
+        save["last_tab_coin"] = now
+    save["coins"] = int(save.get("coins", 0)) + amount
+    sc = save.setdefault("scores", {})
+    sc["afk_earned"] = int(sc.get("afk_earned", 0)) + amount
+    persist_save(save)
+    return amount
+
+
 def load_save() -> dict:
+    global _CACHED_EQUIPPED
     if SAVE_FILE.exists():
         try:
             data = json.loads(SAVE_FILE.read_text(encoding="utf-8"))
@@ -931,12 +1270,16 @@ def load_save() -> dict:
                 base = default_save()
                 for k, v in base.items():
                     data.setdefault(k, v)
+                # Owner penguin is permanently bound to this computer
+                data["owner"] = get_owner_penguin()
                 if not data["unlocked"]:
                     data["unlocked"] = [0]
+                _CACHED_EQUIPPED = dict(data.get("equipped") or {})
                 return data
         except Exception:
             pass
     data = default_save()
+    _CACHED_EQUIPPED = dict(data.get("equipped") or {})
     persist_save(data)
     return data
 
