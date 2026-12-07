@@ -7,6 +7,7 @@ import math
 import os
 import platform
 import random
+import re
 import socket
 import subprocess
 import time
@@ -805,7 +806,7 @@ def render_egg_sprite(egg_id: str, crack_stage: int = 0, wobble: int = 0, size: 
 # HYPRLAND COLOR THEMES (User-Selectable Palette — Default: Emerald Green!)
 # =============================================================================
 
-THEME_ORDER = ["emerald", "cyan", "violet", "amber", "rose", "mono"]
+THEME_ORDER = ["auto", "emerald", "cyan", "violet", "amber", "rose", "mono"]
 
 THEMES = {
     "emerald": {
@@ -901,18 +902,166 @@ THEMES = {
 }
 
 
+def _hex_to_rgb(h: str) -> tuple[int, int, int]:
+    h = (h or "").strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    if len(h) != 6:
+        return (30, 35, 38)
+    try:
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+    except Exception:
+        return (30, 35, 38)
+
+
+def _rgb_to_hex(r: int, g: int, b: int) -> str:
+    return f"#{max(0, min(255, int(r))):02x}{max(0, min(255, int(g))):02x}{max(0, min(255, int(b))):02x}"
+
+
+def _mix_hex(h1: str, h2: str, t: float) -> str:
+    r1, g1, b1 = _hex_to_rgb(h1)
+    r2, g2, b2 = _hex_to_rgb(h2)
+    return _rgb_to_hex(r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t)
+
+
+def _build_theme_from_colors(bg: str, fg: str, accent: str, name: str = "Авто") -> dict:
+    r, g, b = _hex_to_rgb(bg)
+    luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    is_light = luma > 135
+    card = _mix_hex(bg, "#000000" if is_light else "#ffffff", 0.04)
+    elev = _mix_hex(bg, "#000000" if is_light else "#ffffff", 0.09)
+    lcd = _mix_hex(bg, "#000000", 0.14 if not is_light else 0.06)
+    accent2 = _mix_hex(accent, bg, 0.30)
+    ar, ag, ab = _hex_to_rgb(accent)
+    return {
+        "id": "auto",
+        "name": name,
+        "is_light": is_light,
+        "bg": bg,
+        "card": card,
+        "elev": elev,
+        "lcd": lcd,
+        "accent": accent,
+        "accent2": accent2,
+        "glow": f"rgba({ar}, {ag}, {ab}, 0.65)",
+        "glow_soft": f"rgba({ar}, {ag}, {ab}, 0.15)",
+        "border_soft": f"rgba({ar}, {ag}, {ab}, 0.36)",
+        "pill_fg": fg,
+        "btn_bg": f"rgba({ar}, {ag}, {ab}, 0.14)",
+    }
+
+
+_SYS_THEME_CACHE: tuple[float, dict | None] = (0.0, None)
+
+
+def detect_system_theme(force: bool = False) -> dict:
+    """Auto-detects active OS theme & accent color on Windows (DWM + Dark/Light) and Linux (Hyprnest/KDE/GTK)."""
+    global _SYS_THEME_CACHE
+    now = time.time()
+    if not force and _SYS_THEME_CACHE[1] is not None and (now - _SYS_THEME_CACHE[0]) < 2.0:
+        return _SYS_THEME_CACHE[1]
+
+    th = None
+    if platform.system() == "Windows":
+        try:
+            import winreg
+            light = False
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+                    val, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
+                    light = bool(val)
+            except Exception:
+                pass
+
+            accent = "#0078d4" if light else "#60cdff"
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM") as k:
+                    val, _ = winreg.QueryValueEx(k, "AccentColor")
+                    # Windows DWM AccentColor is ABGR (0xAABBGGRR)
+                    r = val & 0xFF
+                    g = (val >> 8) & 0xFF
+                    b = (val >> 16) & 0xFF
+                    accent = _rgb_to_hex(r, g, b)
+            except Exception:
+                pass
+
+            bg = "#f3f4f6" if light else "#1c1f24"
+            fg = "#1a1d21" if light else "#eceff4"
+            th = _build_theme_from_colors(bg, fg, accent, "Авто (Windows)")
+        except Exception:
+            th = None
+    else:
+        # 1) Hyprnest current colorscheme (live-updated on SUPER+C!)
+        kitty_cs = Path.home() / ".config" / "hyprnest" / "colorscheme" / "current-colorscheme" / "current-colorscheme-kitty.conf"
+        if kitty_cs.is_file():
+            try:
+                kv = {}
+                for raw in kitty_cs.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = raw.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].startswith("#"):
+                        kv[parts[0]] = parts[1]
+                bg = kv.get("background")
+                fg = kv.get("foreground")
+                acc = kv.get("active_border_color") or kv.get("cursor") or kv.get("color2") or kv.get("color4")
+                if bg and fg and acc:
+                    th = _build_theme_from_colors(bg, fg, acc, "Авто (система)")
+            except Exception:
+                pass
+
+        # 2) KDE Plasma kdeglobals fallback
+        if th is None:
+            kde = Path.home() / ".config" / "kdeglobals"
+            if kde.is_file():
+                try:
+                    txt = kde.read_text(encoding="utf-8", errors="ignore")
+                    bg_m = re.search(r"BackgroundNormal=(\d+),(\d+),(\d+)", txt)
+                    fg_m = re.search(r"ForegroundNormal=(\d+),(\d+),(\d+)", txt)
+                    ac_m = re.search(r"AccentColor=(\d+),(\d+),(\d+)", txt)
+                    if bg_m and fg_m:
+                        bg = _rgb_to_hex(*map(int, bg_m.groups()))
+                        fg = _rgb_to_hex(*map(int, fg_m.groups()))
+                        acc = _rgb_to_hex(*map(int, ac_m.groups())) if ac_m else "#3daee9"
+                        th = _build_theme_from_colors(bg, fg, acc, "Авто (KDE)")
+                except Exception:
+                    pass
+
+        # 3) GNOME / GTK dark/light preference fallback
+        if th is None:
+            is_dark = True
+            try:
+                gtk_ini = Path.home() / ".config" / "gtk-3.0" / "settings.ini"
+                if gtk_ini.is_file() and "gtk-application-prefer-dark-theme=0" in gtk_ini.read_text(errors="ignore"):
+                    is_dark = False
+            except Exception:
+                pass
+            bg = "#1e2326" if is_dark else "#f2f3f5"
+            fg = "#d3c6aa" if is_dark else "#1f2328"
+            acc = "#83c092" if is_dark else "#2f855a"
+            th = _build_theme_from_colors(bg, fg, acc, "Авто (Linux)")
+
+    if th is None:
+        th = dict(THEMES["emerald"], id="auto", name="Авто")
+    _SYS_THEME_CACHE = (now, th)
+    return th
+
+
 def get_theme(save: dict | None = None) -> dict:
-    tid = (save or {}).get("theme", "emerald")
-    return THEMES.get(tid, THEMES["emerald"])
+    tid = (save or {}).get("theme", "auto")
+    if tid == "auto":
+        return detect_system_theme()
+    return THEMES.get(tid, detect_system_theme())
 
 
 def cycle_theme(save: dict) -> dict:
-    cur = save.get("theme", "emerald")
+    cur = save.get("theme", "auto")
     idx = THEME_ORDER.index(cur) if cur in THEME_ORDER else 0
     nxt = THEME_ORDER[(idx + 1) % len(THEME_ORDER)]
     save["theme"] = nxt
     persist_save(save)
-    return THEMES[nxt]
+    return get_theme(save)
 
 
 # =============================================================================
@@ -1195,7 +1344,7 @@ def render_penguin(
 def default_save() -> dict:
     return {
         "version": 3,
-        "theme": "emerald",
+        "theme": "auto",
         "owner": get_owner_penguin(),
         "active_id": 0,
         "unlocked": [0],

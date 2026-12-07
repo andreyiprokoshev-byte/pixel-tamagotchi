@@ -1042,15 +1042,19 @@ class PixelTamagotchiApp:
 
     def _apply_theme(self):
         th = self.theme
+        self.root.configure(bg=th["bg"])
         self.shell.configure(bg=th["elev"], highlightbackground=th["accent"])
         self.hdr.configure(bg=th["elev"])
         self.lbl_brand.configure(bg=th["elev"], fg=th["accent"])
         self.bezel.configure(bg=th["bg"], highlightbackground=th["accent2"])
         self.lcd.configure(bg=th["lcd"], highlightbackground=th["accent"])
+        self.lbl_name.configure(bg=th["lcd"], fg=th["pill_fg"])
+        self.lbl_sprite.configure(bg=th["lcd"])
         self.lbl_status.configure(bg=th["lcd"], fg=th["accent"])
         self.bar_h[0].itemconfigure(self.bar_h[1], fill=th["accent"])
         if self.roamer and self.roamer.winfo_exists():
             self.roamer.canvas.itemconfigure(self.roamer.bubble_rect, fill=th["bg"], outline=th["accent"])
+            self.roamer.canvas.itemconfigure(self.roamer.bubble_txt, fill=th["pill_fg"])
 
     def sync_live_emotion(self, mood: str, action: str, status: str):
         self.live_mood, self.live_action, self.live_status = mood, action, status
@@ -1110,13 +1114,27 @@ class PixelTamagotchiApp:
         if not self.root.winfo_exists():
             return
         self.anim_frame = (self.anim_frame + 1) % 4
-        spr = engine.render_sprite(self.save["active_id"], frame=self.anim_frame, mood=self.live_mood, size=88, action=self.live_action)
+        spr = engine.render_sprite(
+            self.save["active_id"], frame=self.anim_frame, mood=self.live_mood,
+            size=88, action=self.live_action, equipped=self.save.get("equipped"),
+        )
         self._mini_photo = pil_to_tk(spr)
         self.lbl_sprite.configure(image=self._mini_photo)
         self.root.after(260, self._anim_loop)
 
     def _periodic_tick(self):
         engine.tick_decay(self.save)
+        # Auto-adapt to OS theme / Windows accent changes live!
+        if self.save.get("theme", "auto") == "auto":
+            new_th = engine.detect_system_theme(force=True)
+            if (new_th["bg"], new_th["accent"]) != (self.theme["bg"], self.theme["accent"]):
+                self.theme = new_th
+                self._apply_theme()
+        # AFK session coins (+1 G every 20s = +3 G/min on Windows & Linux)
+        self._afk_ticks = getattr(self, "_afk_ticks", 0) + 1
+        if self._afk_ticks % 4 == 0:
+            engine.grant_afk_coins(3, cooldown_sec=0.0)
+            self.save = engine.load_save()
         self.refresh_panel()
         self.root.after(15000, self._periodic_tick)
 
