@@ -1798,28 +1798,13 @@ def get_desktop_surfaces(scr_w: int, scr_h: int) -> tuple[list[dict], bool]:
         except Exception:
             pass
 
-        # 3) Desktop icons — ONLY if ZERO windows are open on this workspace!
-        if not active_win_rects:
-            for row_i in range(1, 5):
-                iy = 78 + row_i * 102
-                if iy >= MIN_TOP_Y:
-                    surfaces.append({
-                        "x": 22,
-                        "y": iy,
-                        "w": 84,
-                        "h": 84,
-                        "kind": "icon",
-                        "walkable": True,
-                        "label": "Иконка",
-                    })
-
     # Always include bottom screen floor surface
-    floor_margin = 44 if IS_WINDOWS else 6
+    floor_margin = 44 if IS_WINDOWS else 0
     surfaces.append({
         "x": 0,
         "y": scr_h - floor_margin,
         "w": scr_w,
-        "h": floor_margin,
+        "h": max(4, floor_margin),
         "kind": "floor",
         "walkable": True,
         "label": "Рабочий стол",

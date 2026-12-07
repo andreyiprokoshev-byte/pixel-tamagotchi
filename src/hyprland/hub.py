@@ -21,7 +21,7 @@ import engine
 
 CSS = """
 * {
-    font-family: "Droid Sans Mono Dotted", "Droid Sans Mono", monospace;
+    font-family: "Adwaita Sans", "JetBrainsMono Nerd Font", sans-serif;
     font-weight: 400;
 }
 window { background: transparent; color: #d3c6aa; font-size: 12px; }

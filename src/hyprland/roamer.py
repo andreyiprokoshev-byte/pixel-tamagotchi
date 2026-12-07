@@ -41,7 +41,7 @@ window, .pet-root {{
   border-radius: 12px;
   border: 1.5px solid {theme['glow']};
   padding: 4px 10px;
-  font-family: "Droid Sans Mono Dotted", "Droid Sans Mono Dotted", "JetBrainsMono Nerd Font";
+  font-family: "Adwaita Sans", "JetBrainsMono Nerd Font";
   font-size: 11px;
   font-weight: 700;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
@@ -102,10 +102,10 @@ class HyprlandRoamer(Gtk.Window):
     self.spr_size = 96
     self.win_w = 180
     self.win_h = 132
-    self.foot_y_offset = 126 # bottom of sprite feet inside window
+    self.foot_y_offset = 130 # bottom of sprite feet pinned to bottom of window
 
     self.surfaces: list[dict] = []
-    self.current_surf: dict = {"x": 0, "y": self.scr_h - 6, "w": self.scr_w, "h": 6, "kind": "floor", "label": "Рабочий стол"}
+    self.current_surf: dict = {"x": 0, "y": self.scr_h, "w": self.scr_w, "h": 4, "kind": "floor", "label": "Рабочий стол"}
     self.is_fullscreen = False
 
     # Position in screen coordinates (x = left of window, y = top of window)
@@ -134,11 +134,7 @@ class HyprlandRoamer(Gtk.Window):
 
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     box.set_halign(Gtk.Align.CENTER)
-    self.bubble = Gtk.Label(label="")
-    self.bubble.get_style_context().add_class("pet-bubble")
-    self.bubble.set_halign(Gtk.Align.CENTER)
-    self.bubble.set_no_show_all(True)
-    box.pack_start(self.bubble, False, False, 0)
+    box.set_valign(Gtk.Align.END)
 
     self.ebox = Gtk.EventBox()
     self.ebox.set_visible_window(False)
@@ -152,7 +148,14 @@ class HyprlandRoamer(Gtk.Window):
     self.ebox.connect("button-press-event", self._on_press)
     self.ebox.connect("motion-notify-event", self._on_motion)
     self.ebox.connect("button-release-event", self._on_release)
-    box.pack_start(self.ebox, False, False, 0)
+    # Pin sprite to the bottom of the window so feet ALWAYS sit on the screen floor!
+    box.pack_end(self.ebox, False, False, 0)
+
+    self.bubble = Gtk.Label(label="")
+    self.bubble.get_style_context().add_class("pet-bubble")
+    self.bubble.set_halign(Gtk.Align.CENTER)
+    self.bubble.set_no_show_all(True)
+    box.pack_end(self.bubble, False, False, 0)
 
     self.add(box)
     self.set_size_request(self.win_w, self.win_h)
