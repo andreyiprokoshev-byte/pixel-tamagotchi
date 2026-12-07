@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v1.1.0)"
         required: false
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -19,23 +19,17 @@ jobs:
     name: Build Windows x64 (.exe + .zip)
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
-
-      - name: Build PixelTamagotchi.exe (with realistic covers bundled)
+      - name: Build PixelTamagotchi.exe
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name PixelTamagotchi --paths src --hidden-import engine --hidden-import games_catalog --add-data "assets/covers;assets/covers" src/main.py
-
+          pyinstaller --noconfirm --onefile --windowed --name PixelTamagotchi --paths src --hidden-import engine src/main.py
       - name: Package Windows ZIP
         shell: pwsh
         run: |
@@ -44,9 +38,7 @@ jobs:
           Copy-Item README.md release_win/
           Copy-Item LICENSE release_win/
           Compress-Archive -Path release_win/* -DestinationPath PixelTamagotchi-Windows-x64.zip -Force
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: windows-build
           path: PixelTamagotchi-Windows-x64.zip
@@ -55,40 +47,30 @@ jobs:
     name: Build Linux x64 (.tar.gz)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install system Tk & Pillow deps
+      - uses: actions/checkout@v4
+      - name: Install system Tk deps
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-tk tk-dev
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
-
-      - name: Build Linux binary (with realistic covers bundled)
+      - name: Build Linux binary
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name PixelTamagotchi --paths src --hidden-import engine --hidden-import games_catalog --add-data "assets/covers:assets/covers" src/main.py
-
+          pyinstaller --noconfirm --onefile --windowed --name PixelTamagotchi --paths src --hidden-import engine src/main.py
       - name: Package Linux tar.gz (includes native Hyprland Wayland edition)
         run: |
-          mkdir -p release_linux/PixelTamagotchi-Linux-x64/hyprland/covers
+          mkdir -p release_linux/PixelTamagotchi-Linux-x64/hyprland
           cp dist/PixelTamagotchi release_linux/PixelTamagotchi-Linux-x64/
           cp -r src/hyprland/* release_linux/PixelTamagotchi-Linux-x64/hyprland/
-          cp assets/covers/*.jpg release_linux/PixelTamagotchi-Linux-x64/hyprland/covers/
           cp README.md LICENSE release_linux/PixelTamagotchi-Linux-x64/
           chmod +x release_linux/PixelTamagotchi-Linux-x64/PixelTamagotchi
           tar -czf PixelTamagotchi-Linux-x64.tar.gz -C release_linux PixelTamagotchi-Linux-x64
-
-      - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: linux-build
           path: PixelTamagotchi-Linux-x64.tar.gz
@@ -98,14 +80,11 @@ jobs:
     needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
           name: "Pixel Tamagotchi ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
